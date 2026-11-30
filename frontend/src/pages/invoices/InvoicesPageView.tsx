@@ -54,7 +54,7 @@ import { invoiceQueryKeys } from '../../features/invoices/queryKeys';
 import { missingQuantity, readStockShortage } from '../../features/invoices/stockShortage';
 import { useFirstInvoiceTourStore } from '../../store/useFirstInvoiceTourStore';
 import ComposerNextStep from '../../components/ComposerNextStep';
-import { BillTypeRow, FirstCustomerBox, FirstItemButton, VoucherTypeSelect } from '../../components/ComposerFirstRun';
+import { BillTypeRow, FirstCustomerHint, FirstItemButton, VoucherTypeSelect } from '../../components/ComposerFirstRun';
 import { useCompanyHasInvoice } from '../../features/firstInvoiceTour/useCompanyHasInvoice';
 import { FIRST_INVOICE_QUERY_KEY } from '../../features/firstInvoiceTour/tourSteps';
 import { useInvoiceComposerStore } from '../../store/useInvoiceComposerStore';
@@ -66,6 +66,7 @@ import SerialPickerModal from './components/SerialPickerModal';
 import StockUpdateModal from './components/StockUpdateModal';
 import ReceiptModal from '../../components/ReceiptModal';
 import { counterpartyFor } from './counterparty';
+import { hasFinePointer, shouldAutofocusCustomer, urlBlocksCustomerAutofocus } from './customerAutofocus';
 import { COMPOSER_PHONE_DESCRIPTION, billingAsLine, savedDocumentsLabel, savedDocumentsRoute, totalBarLabel } from './composerMobile';
 import { FieldError, useFormFieldErrors } from '../../hooks/useFormFieldErrors';
 import { createItem, type InvoiceFormItem } from './types';
@@ -1597,6 +1598,57 @@ export default function InvoicesPage() {
   }, [composerLoaded, ledgers.length, products.length, selectedLedgerId, productChosen, voucherType, stockShortage, ledgerFormOpen, productFormOpen, stockFormOpen, reportToTour]);
   useEffect(() => () => reportToTour(null), [reportToTour]);
 
+  /* Customer takes focus once when a new invoice opens on a mouse screen (#1212).
+     The URL is read at mount: ?add= is removed from it once applied. */
+  const [urlBlocksFocus] = useState(() => urlBlocksCustomerAutofocus(searchParams));
+  const [focusCustomer, setFocusCustomer] = useState(false);
+  const customerFocusDone = useRef(false);
+  useEffect(() => {
+    if (customerFocusDone.current || !composerLoaded) return;
+    customerFocusDone.current = true;
+    const focus = shouldAutofocusCustomer({
+      finePointer: hasFinePointer(),
+      loaded: composerLoaded,
+      opensSavedDocument: conversion !== null || challanConversion !== null || editingQuotation !== null || editingInvoiceId !== null,
+      customerChosen: Boolean(useInvoiceComposerStore.getState().selectedLedgerId),
+      urlBlocks: urlBlocksFocus,
+      walkthroughRunning: useFirstInvoiceTourStore.getState().phase === 'running',
+      // Same condition as the scan bar (hasTrackedProducts), read from the loaded data: `products` is set one effect later.
+      scanFirst: !isQuote
+        && (composerQuery.data?.products ?? []).some((product) => product.track_serials),
+      dialogOpen: ledgerFormOpen || productFormOpen || stockFormOpen || showReceiptModal || previewInvoice !== null
+        || Boolean(document.querySelector('[role="dialog"]')),
+      alreadyDone: false,
+    });
+    if (focus) setFocusCustomer(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- decided once, when the form has loaded
+  }, [composerLoaded]);
+
+  /* After the add-customer sheet that the Customer box opened closes, focus goes
+     on: Save to Line 1's item box, Escape or close back to Customer. Mouse
+     screens only (on touch it would raise the keyboard), and only for the sheet
+     opened from the box, so the Get started flows are unchanged. */
+  const sheetFromCustomerBox = useRef<{ ledgerId: string } | null>(null);
+  const openCustomerSheetFromBox = (name: string) => {
+    sheetFromCustomerBox.current = { ledgerId: useInvoiceComposerStore.getState().selectedLedgerId };
+    openLedgerCreateModal(name);
+  };
+  useEffect(() => {
+    if (ledgerFormOpen || !sheetFromCustomerBox.current) return;
+    const before = sheetFromCustomerBox.current.ledgerId;
+    sheetFromCustomerBox.current = null;
+    if (!hasFinePointer()) return;
+    const saved = useInvoiceComposerStore.getState().selectedLedgerId !== before;
+    const firstLineId = items[0]?.id;
+    const timer = setTimeout(() => {
+      const target = saved && firstLineId !== undefined ? `invoice-product-${firstLineId}` : 'invoice-ledger';
+      document.getElementById(target)?.focus();
+    }, 50);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- runs when the sheet closes
+  }, [ledgerFormOpen]);
+  const [customerListOpen, setCustomerListOpen] = useState(false);
+
   const composerLocked = conversion !== null || challanConversion !== null || editingQuotation !== null || editingInvoiceId !== null;
   const billTypeRow = showBillTypeRow({
     hasInvoice: companyHasInvoice,
@@ -1820,13 +1872,7 @@ export default function InvoicesPage() {
               )}
 
               <div className="field">
-                <div className="field__label-row">
-                  <label htmlFor="invoice-ledger">{counterparty.label}</label>
-                  <button type="button" className="link-button" onClick={openLedgerCreateModal}>
-                    <Plus size={13} />
-                    {counterparty.newLabel}
-                  </button>
-                </div>
+                <label htmlFor="invoice-ledger">{counterparty.label}</label>
                 <LedgerCombobox
                   id="invoice-ledger"
                   ledgers={ledgers}
@@ -1836,15 +1882,15 @@ export default function InvoicesPage() {
                   requiredMessage={counterparty.missingMessage}
                   emptyPlaceholder={counterparty.emptyPlaceholder}
                   keepEnabledWhenEmpty
+                  onCreateNew={openCustomerSheetFromBox}
+                  onOpenChange={setCustomerListOpen}
+                  noun={counterparty.noun}
+                  emptyHint={counterparty.firstHint}
+                  focusOnce={focusCustomer}
                 />
                 {selectedLedger?.gst ? <p className="field-hint composer-show-phone composer-ledger-gstin">GSTIN {selectedLedger.gst}</p> : null}
                 <FieldError id="invoice-ledger" errors={fieldErrors.errors} />
-                {fieldErrors.errors['invoice-ledger'] ? (
-                  <button type="button" className="button button--secondary" style={{ width: '100%', minHeight: 44 }} onClick={openLedgerCreateModal}>
-                    {counterparty.addLabel}
-                  </button>
-                ) : null}
-                {composerQuery.data && ledgers.length === 0 ? <FirstCustomerBox onAdd={openLedgerCreateModal} /> : null}
+                {composerQuery.data && ledgers.length === 0 && !customerListOpen ? <FirstCustomerHint /> : null}
               </div>
 
               {voucherType === 'sales' && company?.gst?.trim() ? (
