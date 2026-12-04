@@ -121,7 +121,7 @@ describe('composer layout, issue 1214', () => {
 });
 
 describe('composer item line, issue 1219', () => {
-  const source = readFileSync(fileURLToPath(new URL('../InvoicesPageView.tsx', import.meta.url)), 'utf8');
+  const source = readFileSync(fileURLToPath(new URL('../InvoicesPageView.tsx', import.meta.url)), 'utf8').replace(/\r\n/g, '\n');
 
   it('labels the item box "Item N" for screen readers only, with the new placeholder', () => {
     expect(source).toContain('className="sr-only">Item {index + 1}</label>');

@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { invoiceToastMessage } from '../../utils/invoiceToast';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useNavigationType, useSearchParams } from 'react-router-dom';
+import { shouldResetQuotationEntry } from '../../utils/quotationNavigation';
 import { Boxes, Lock, Plus, Repeat, Trash2 } from 'lucide-react';
 import axios from 'axios';
 import api, { getApiErrorCode, getApiErrorMessage } from '../../api/client';
@@ -14,7 +15,7 @@ import ProductCombobox from '../../components/ProductCombobox';
 import LedgerCombobox from '../../components/LedgerCombobox';
 import TaxInclusiveToggle from '../../components/TaxInclusiveToggle';
 import { prefersReducedMotion, revealComposerSetting } from '../../utils/composerSettingTarget';
-import formatCurrency, { plural } from '../../utils/formatting';
+import formatCurrency from '../../utils/formatting';
 import { computeInvoiceTotals, computeLineTotal, gstHeads, priceColumnLabel, priceIncludesGstExample, type InvoiceTotalLine } from '../../utils/invoiceTotals';
 import { tcsLabel } from '../../utils/tcs';
 import { toIsoDate } from '../../utils/dateRanges';
@@ -52,7 +53,7 @@ import { createQuotation, fetchConversionDraft, fetchQuotationById, updateQuotat
 import { quotationQueryKeys } from '../../features/quotations/queryKeys';
 import { convertDeliveryChallan, fetchChallanConversionDraft } from '../../features/deliveryChallans/api';
 import { deliveryChallanQueryKeys } from '../../features/deliveryChallans/queryKeys';
-import { hasComposerDocumentParam, isFirstRun, showBillTypeRow, urlPicksBillType, voucherTypeOptions } from '../../utils/getStarted';
+import { hasComposerDocumentParam, isFirstRun, opensQuotationComposer, showBillTypeRow, urlPicksBillType, voucherTypeOptions } from '../../utils/getStarted';
 import { challanQuantityNotes, challanReferenceText, readChallanAlreadyInvoiced } from '../../utils/challanConversion';
 import {
   composerDocumentName,
@@ -71,7 +72,7 @@ import { invoiceQueryKeys } from '../../features/invoices/queryKeys';
 import { missingQuantity, readStockShortage } from '../../features/invoices/stockShortage';
 import { useFirstInvoiceTourStore } from '../../store/useFirstInvoiceTourStore';
 import ComposerNextStep from '../../components/ComposerNextStep';
-import { BillTypeRow, FirstCustomerHint, FirstItemButton, VoucherTypeSelect } from '../../components/ComposerFirstRun';
+import { BillTypeRow, ComposerInvoiceCount, FirstCustomerHint, FirstItemButton, VoucherTypeSelect } from '../../components/ComposerFirstRun';
 import { useCompanyHasInvoice } from '../../features/firstInvoiceTour/useCompanyHasInvoice';
 import { FIRST_INVOICE_QUERY_KEY } from '../../features/firstInvoiceTour/tourSteps';
 import { useInvoiceComposerStore } from '../../store/useInvoiceComposerStore';
@@ -184,6 +185,10 @@ export default function InvoicesPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   /* First run (#1134): read once at mount, because ?new= is removed from the URL once applied. */
   const [urlPicksDocument] = useState(() => hasComposerDocumentParam(searchParams));
+  const [openedAsQuote, setOpenedAsQuote] = useState(() => opensQuotationComposer(searchParams));
+  const location = useLocation();
+  const navigationType = useNavigationType();
+  const previousLocationKey = useRef(location.key);
   /* Copied and repeated bills (#1242) keep the Bill type row; other document params show the dropdown. */
   const [urlPicksType] = useState(() => urlPicksBillType(searchParams));
   const [billTypeChanged, setBillTypeChanged] = useState(false);
@@ -544,8 +549,9 @@ export default function InvoicesPage() {
   useEffect(() => {
     const documentType = searchParams.get('new');
     if (documentType !== 'quotation' && documentType !== 'proforma') return;
+    setOpenedAsQuote(true);
     changeVoucherType(documentType);
-    setSearchParams((prev) => { prev.delete('new'); return prev; }, { replace: true });
+    setSearchParams((prev) => { prev.delete('new'); return prev; }, { replace: true, state: { keepQuoteEntry: true } });
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchParams]);
 
@@ -1546,6 +1552,7 @@ export default function InvoicesPage() {
   }
 
   function startEditingQuotation(quotation: Quotation) {
+    setOpenedAsQuote(true);
     setError('');
     setSuccess('');
     setEditingInvoiceId(null);
@@ -1684,7 +1691,7 @@ export default function InvoicesPage() {
   /** Leave a quotation or challan edit or a conversion: the URL is what would bring it back. */
   function clearQuotationParams() {
     if (['edit_quotation', 'from_quotation', 'from_challan'].some((key) => searchParams.has(key))) {
-      setSearchParams((prev) => { prev.delete('edit_quotation'); prev.delete('from_quotation'); prev.delete('from_challan'); return prev; }, { replace: true });
+      setSearchParams((prev) => { prev.delete('edit_quotation'); prev.delete('from_quotation'); prev.delete('from_challan'); return prev; }, { replace: true, state: { keepQuoteEntry: true } });
     }
   }
 
@@ -1739,6 +1746,9 @@ export default function InvoicesPage() {
       return;
     }
 
+    // A history POP can reuse a composer opened as a quotation. The saved
+    // invoice owns its type and must never inherit the offer-only selector.
+    setOpenedAsQuote(false);
     setError('');
     setSuccess('');
     setEditingInvoiceId(invoice.id);
@@ -1813,6 +1823,7 @@ export default function InvoicesPage() {
       return false;
     }
 
+    setOpenedAsQuote(false);
     setError('');
     // A bill made from a series says so in its own notice that stays (#1225), not a toast.
     setSuccess(announce ? 'Invoice data loaded. Review and click Create Invoice to save.' : '');
@@ -2257,6 +2268,17 @@ export default function InvoicesPage() {
   const [customerListOpen, setCustomerListOpen] = useState(false);
 
   const composerLocked = conversion !== null || challanConversion !== null || editingQuotation !== null || editingInvoiceId !== null;
+  useEffect(() => {
+    const reset = shouldResetQuotationEntry(
+      previousLocationKey.current, location.key, navigationType, searchParams,
+      openedAsQuote, composerLocked, location.state,
+    );
+    previousLocationKey.current = location.key;
+    if (!reset) return;
+    setOpenedAsQuote(false);
+    setVoucherType('sales');
+  }, [location.key, location.state, navigationType, searchParams, openedAsQuote, composerLocked]);
+
   const billTypeRow = showBillTypeRow({
     urlPicksDocument: urlPicksType,
     voucherType,
@@ -2302,7 +2324,7 @@ export default function InvoicesPage() {
             {savedDocumentsLabel(isQuote)}
           </Link>
         </div>
-        <div className="status-chip composer-hide-phone">{plural(invoiceTotal, 'invoice')} listed</div>
+        <ComposerInvoiceCount voucherType={voucherType} total={invoiceTotal} />
       </section>
 
       {/* Bills due to repeat (#1225): one line to the card in Invoice Feed. Not while
@@ -2477,12 +2499,14 @@ export default function InvoicesPage() {
                 <BillTypeRow onChange={() => setBillTypeChanged(true)} />
               ) : (
                 <VoucherTypeSelect
+                  openedAsQuote={openedAsQuote}
                   afterChange={billTypeChanged}
                   value={voucherType}
                   disabled={composerLocked}
                   onChange={(value) => changeVoucherType(value as ComposerVoucherType)}
                 >
                   {voucherTypeOptions({
+                    openedAsQuote,
                     firstRunChange: billTypeChanged && isFirstRun(companyHasInvoice) && !urlPicksDocument && !composerLocked,
                     allowOffers: !editingInvoiceId && !conversion && !challanConversion,
                   }).map((option) => (
@@ -3375,6 +3399,7 @@ export default function InvoicesPage() {
                   onClick={() => {
                     resetInvoiceForm();
                     clearQuotationParams();
+                    setOpenedAsQuote(false);
                     setVoucherType('sales');
                   }}
                 >
