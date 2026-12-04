@@ -34,6 +34,7 @@ from src.services.line_serials import serials_by_line
 from src.services.pdf_paper import page_css, thermal_width_mm
 
 from .builders import (
+    terms_lines,
     _amount_in_words_indian,
     _e,
     _fmt_currency,
@@ -517,7 +518,7 @@ def thermal_invoice_doc(
             ]),
         ))
     if not purchase and invoice.company_terms_text:
-        blocks.append(("Terms & conditions", _lines_html(invoice.company_terms_text)))
+        blocks.append(("Terms & conditions", "<br>".join(_e(l) for l in terms_lines(invoice.company_terms_text))))
 
     company_name = invoice.company_name or ""
     if purchase:
@@ -758,7 +759,7 @@ def thermal_quotation_doc(quotation, products, bank_accounts=(), *, today=None) 
                 f"IFSC <b>{_e(quotation.company_ifsc_code)}</b>" if quotation.company_ifsc_code else "",
             ])))
     if quotation.company_terms_text:
-        blocks.append(("Terms & conditions", _lines_html(quotation.company_terms_text)))
+        blocks.append(("Terms & conditions", "<br>".join(_e(l) for l in terms_lines(quotation.company_terms_text))))
     validity = ""
     if quotation.valid_until and not is_proforma:
         verb = "were" if quotation.is_expired_on(today) else "are"
