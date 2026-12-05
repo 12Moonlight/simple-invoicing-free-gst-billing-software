@@ -291,7 +291,7 @@ describe('serials come back with the same item (must 4)', () => {
   });
 
   it('a new item from the add sheet forgets the dropped item', () => {
-    expect(page).toContain("typedName: '', autoFilled: false, droppedPick: undefined }");
+    expect(page).toContain("typedName: '', autoFilled: false, droppedPick: undefined, savedGstRate");
   });
 
   it('the Create invoice window clears serials on a pick, except the dropped item\'s own', () => {
@@ -417,5 +417,36 @@ describe('GST rate on a bill line', () => {
     expect(page).toContain(
       '<span className="line-item__label">Amount</span> <strong>{formatCurrency(lineTotal, activeCurrencyCode)}</strong>',
     );
+  });
+});
+/* #1390: every place the composer prices a line goes through lineGstRateFor, so
+   a bill edited at its billed rate shows, caps and totals the same rate. */
+describe('the composer prices each line with lineGstRateFor', () => {
+  it('in the totals lines', () => {
+    expect(page).toMatch(/const totalLines = items\.flatMap[\s\S]*?gstRate: lineGstRateFor\(item, product\),/);
+  });
+
+  it('in the line amount and GST column', () => {
+    expect(page).toContain('const gstRate = lineGstRateFor(item, selectedProduct);');
+  });
+
+  it('in the flat-discount cap (lineAmountBeforeGst)', () => {
+    const fn = page.slice(page.indexOf('function lineAmountBeforeGst'));
+    expect(fn.slice(0, fn.indexOf('\n  }\n'))).toContain('gstRate: lineGstRateFor(item, product),');
+  });
+
+  it('in the "Price already includes GST" example', () => {
+    expect(page).toContain('gstRate: firstItem ? lineGstRateFor(firstItem, firstProduct) : 0,');
+  });
+});
+
+describe('an item put on a line never keeps the old line\'s billed rate', () => {
+  it('"Add as a new item" clears it with savedRateAfterPick', () => {
+    expect(page).toMatch(/droppedPick: undefined, savedGstRate: savedRateAfterPick\(item, product\.id\) \}/);
+  });
+
+  it('picking, and re-checking other lines, go through linePickedWith, which clears it', () => {
+    expect(source('./typedItem.ts')).toContain('savedGstRate: savedRateAfterPick(line, product.id),');
+    expect(page).toContain('? linePickedWith(item, product, byPage)');
   });
 });
