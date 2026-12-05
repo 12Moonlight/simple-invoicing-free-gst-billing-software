@@ -103,7 +103,7 @@ import { LineDetailsToggle, MORE_OPTIONS_ID, MoreOptionsToggle, PlaceOfSupplyLin
 import { FieldError, useFormFieldErrors } from '../../hooks/useFormFieldErrors';
 import { matchTypedItem, type TypedItemMatch } from '../../components/typedItemMatch';
 import { runAfterPress, pressInProgress } from './afterPointerRelease';
-import { customerProblem, keepPickedLedger, ledgersMayBePartial, matchTypedLedger, needsServerLookup, type LedgerLookup } from '../../utils/typedLedgerMatch';
+import { customerProblem, keepPickedLedger, ledgersMayBePartial, matchTypedLedger, needsServerLookup, withLedger, type LedgerLookup } from '../../utils/typedLedgerMatch';
 import CustomerNotice from './components/CustomerNotice';
 import { itemNotice, itemProblem, linePickedWith, lineUnpicked, nextUnsavedLineId, priceAfterAdd, recheckTypedLines, sheetPriceFromLine, type TypedItemCheck } from './typedItem';
 import TypedItemNotice from './components/TypedItemNotice';
@@ -965,7 +965,7 @@ export default function InvoicesPage() {
   }
 
   function pickCustomer(ledger: Ledger) {
-    setLedgers((current) => (current.some((entry) => entry.id === ledger.id) ? current : [...current, ledger]));
+    setLedgers((current) => withLedger(current, ledger));
     customerTextRef.current = '';
     setCustomerText('');
     setSelectedLedgerId(String(ledger.id));
@@ -2522,7 +2522,7 @@ export default function InvoicesPage() {
                   id="invoice-ledger"
                   ledgers={ledgers}
                   value={selectedLedgerId}
-                  onChange={setSelectedLedgerId}
+                  onChange={(ledgerId, ledger) => (ledger ? pickCustomer(ledger) : setSelectedLedgerId(ledgerId))}
                   required
                   requiredMessage={counterparty.missingMessage}
                   emptyPlaceholder={counterparty.emptyPlaceholder}
