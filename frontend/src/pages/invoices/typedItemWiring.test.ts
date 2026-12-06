@@ -357,7 +357,7 @@ describe('Create invoice with text typed over a picked customer', () => {
 
   it('an emptied, unpicked box sends no request: the fields are checked and the save stops first (test 4)', () => {
     expect(ledgerBox).toContain("inputRef.current?.setCustomValidity(required && !value ? requiredMessage : '');");
-    const stop = submit.indexOf('if (!fieldsValid || missingSerials.length > 0 || repeatUntilError) {');
+    const stop = submit.indexOf('if (!fieldsValid || missingSerials.length > 0 || repeatUntilError || billTotalTooLarge) {');
     expect(stop).toBeGreaterThan(0);
     for (const call of ['api.post<Invoice>', 'api.put<Invoice>', 'api.post<Payment>']) {
       expect(submit.indexOf(call)).toBeGreaterThan(stop);
@@ -457,5 +457,13 @@ describe('the quotation edit keeps the quoted rate', () => {
     expect(page).toContain('onUseCurrent={isQuote ? undefined : () => applyCurrentRate(item.id)}');
     expect(page).toContain('items: linesToSave(items).map(formItemToQuotationLine),');
     expect(page).not.toMatch(/formItemToQuotationLine[^\n]*gst_rate/);
+  });
+});
+
+/* #1518 review: serial-tracked lines have no quantity field error, so hasLineAmountMax
+   must ignore tracked lines and let billTotalTooLarge surface the bill-total message. */
+describe('bill-total limit check excludes serial-tracked lines', () => {
+  it('counts only non-tracked lines in hasLineAmountMax', () => {
+    expect(page).toContain('const hasLineAmountMax = items.some((item) => !isTrackedLine(item) && lineAmountMaxProblem(item) !== null);');
   });
 });
