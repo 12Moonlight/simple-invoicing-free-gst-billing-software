@@ -1339,6 +1339,7 @@ export default function CompanyPage() {
         <InvoiceDesignPreview
           choice={designChoice}
           onClose={() => setDesignPreviewOpen(false)}
+          onSuccess={setSuccess}
           onError={setError}
         />
       ) : null}
