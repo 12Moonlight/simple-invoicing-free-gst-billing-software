@@ -38,6 +38,7 @@ from src.schemas.invoice import (
 from src.api.deps import get_active_company, get_current_user
 from src.api.pagination import MAX_PAGE
 from src.api.search import contains_pattern
+from src.core.csv_safety import csv_text
 from src.core.analytics import distinct_id_for, track
 from src.services.document_totals import copied_discount_note, copied_discount_value
 from src.services.financial_year import get_active_fy, get_fy_for_date, require_financial_year_for_date
@@ -453,10 +454,13 @@ def export_invoices_csv(
             .all()
         )
         payment_summaries = build_invoice_payment_summaries(db, invoices)
+        # Who made each sale (#1483): a last column, only while the company has
+        # sales persons switched on. Off, the file is exactly as before.
+        with_sales_person = bool(active_company.enable_sales_persons)
 
         buffer = StringIO(newline="")
         writer = csv.writer(buffer)
-        writer.writerow(_CSV_COLUMNS)
+        writer.writerow([*_CSV_COLUMNS, "Sales person"] if with_sales_person else _CSV_COLUMNS)
         for invoice in invoices:
             summary = payment_summaries.get(invoice.id)
             if invoice.status == "cancelled":
@@ -464,7 +468,7 @@ def export_invoices_csv(
             else:
                 payment_status = summary.payment_status if summary else "unpaid"
             invoice_date = invoice.invoice_date.date().isoformat() if invoice.invoice_date else ""
-            writer.writerow([
+            row = [
                 invoice.invoice_number or "",
                 invoice_date,
                 _VOUCHER_TYPE_LABELS.get(invoice.voucher_type, invoice.voucher_type or ""),
@@ -476,7 +480,10 @@ def export_invoices_csv(
                 f"{Decimal(invoice.igst_amount or 0):.2f}",
                 f"{Decimal(invoice.total_amount or 0):.2f}",
                 payment_status,
-            ])
+            ]
+            if with_sales_person:
+                row.append(csv_text(invoice.sales_person_name))
+            writer.writerow(row)
 
         # utf-8-sig: the BOM makes Excel read non-ASCII party names / symbols correctly.
         csv_bytes = buffer.getvalue().encode("utf-8-sig")
