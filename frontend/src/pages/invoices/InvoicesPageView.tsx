@@ -109,6 +109,7 @@ import {
   lineGstLabel,
   lineHasDetails,
   moreOptionsSummary,
+  showsStockQuickAction,
   placeOfSupplyMode,
   toggleLineDetails,
   type LineDetailsState,
@@ -3630,10 +3631,12 @@ export default function InvoicesPage() {
                   rowClassName="composer-setting-target"
                 />
 
-                <button type="button" className="link-button link-button--tap composer-more-options__stock" onClick={() => openStockUpdateModal()}>
-                  <Boxes size={15} aria-hidden="true" />
-                  Update stock
-                </button>
+                {showsStockQuickAction(voucherType) ? (
+                  <button type="button" className="link-button link-button--tap composer-more-options__stock" onClick={() => openStockUpdateModal()}>
+                    <Boxes size={15} aria-hidden="true" />
+                    Update stock
+                  </button>
+                ) : null}
               </div>
               ) : null}
             </div>
