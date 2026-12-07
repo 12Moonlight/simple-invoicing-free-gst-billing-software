@@ -2040,6 +2040,10 @@ def _build_tax_ledger_pdf_html(
         </tr>"""
 
     a5_style = f"<style>{_A5_PLAIN_REPORT_CSS}{_A5_TAX_LEDGER_CSS}</style>" if paper == "a5" else ""
+    a4_style = """
+    @page { size: A4 landscape; margin: 12mm; }
+    body { margin: 0; }
+    """ if paper == "a4" else ""
 
     return f"""<!DOCTYPE html>
 <html><head><meta charset="utf-8">
@@ -2053,6 +2057,7 @@ def _build_tax_ledger_pdf_html(
     th {{ background: #f5f5f5; text-align: left; }}
     .totals {{ margin-top: 16px; }}
     .totals table {{ width: 60%; }}
+    {a4_style}
 </style>
 {a5_style}</head><body>
 <h1>Tax Ledger</h1>
