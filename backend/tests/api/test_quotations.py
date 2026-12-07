@@ -958,14 +958,30 @@ def test_rate_change_uses_the_current_rate_and_says_which_figure_moves(setup, ta
         assert invoice["taxable_amount"] == quote["taxable_amount"]
 
 
-def test_price_change_warns_and_keeps_the_quoted_price(setup):
-    client, ledger, product = setup
-    quote = create_quotation(client, ledger["id"], product["id"])
-    ok(client.put(f"/api/products/{product['id']}", json={**product, "price": 150}))
+@pytest.mark.parametrize("document_type, currency, quoted_price, formatted_price, list_price", [
+    ("quotation", "INR", 430, "₹430.00", "₹450.00"),
+    ("proforma", "INR", 120000, "₹1,20,000.00", "₹450.00"),
+    ("quotation", "USD", 430, "$430.00", "$450.00"),
+])
+def test_different_list_price_is_a_note_and_keeps_the_quoted_price(
+    client, document_type, currency, quoted_price, formatted_price, list_price,
+):
+    seed_company(client, currency=currency)
+    ledger = create_ledger(client)
+    product = create_product(client, "RICE-1", name="Basmati Rice 5kg", price=450)
+    quote = create_quotation(
+        client, ledger["id"], product["id"], document_type=document_type,
+        items=[{"product_id": product["id"], "quantity": 1, "unit_price": quoted_price}],
+    )
+    # A negotiated price can differ even when the list price has never changed.
     draft = ok(client.get(f"/api/quotations/{quote['id']}/conversion-draft"))
-    assert "price_changed" in {w["code"] for w in draft["warnings"]}
+    assert draft["warnings"] == [{
+        "code": "price_changed",
+        "message": f"Basmati Rice 5kg: quoted at {formatted_price}. Its list price is {list_price}. "
+                   "The invoice keeps the quoted price.",
+    }]
     invoice = ok(client.post(f"/api/quotations/{quote['id']}/convert", json=draft["invoice"]))
-    assert invoice["items"][0]["unit_price"] == 100
+    assert invoice["items"][0]["unit_price"] == quoted_price
 
 
 def test_tax_heads_are_recomputed_from_current_data(setup):
