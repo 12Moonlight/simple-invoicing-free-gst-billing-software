@@ -56,11 +56,17 @@ export default function QuotationPreview({ quotation, menuActions = [], meta, on
   useEffect(() => {
     let isMounted = true;
     let objectUrlToRevoke: string | null = null;
+    const isRetry = retryingRef.current;
+    retryingRef.current = false;
+    if (!isRetry) {
+      focusDownloadRef.current = false;
+      if (retrying) setRetrying(false);
+    }
 
     (async () => {
       setLoadingPdf(true);
       // A retry keeps the message and its button on screen, so focus stays on the button.
-      if (!retryingRef.current) setPdfError('');
+      if (!isRetry) setPdfError('');
       setPdfUrl(null);
       setPreviewFailed(false);
       try {
@@ -76,12 +82,11 @@ export default function QuotationPreview({ quotation, menuActions = [], meta, on
       } catch (err) {
         const message = await pdfDownloadErrorMessage(err);
         if (!isMounted) return;
-        focusDownloadRef.current = false;
         setPdfError(message);
+        focusDownloadRef.current = false;
         onError?.(message);
       } finally {
         if (isMounted) {
-          retryingRef.current = false;
           setRetrying(false);
           setLoadingPdf(false);
         }
@@ -137,7 +142,7 @@ export default function QuotationPreview({ quotation, menuActions = [], meta, on
     <div className="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="quotation-preview-title">
       <div className="modal-panel modal-panel--invoice-preview">
         <PreviewToolbar
-          menuExtra={<PaperSizePicker value={paper} onChange={setPaper} viewOf="quotation" />}
+          menuExtra={<PaperSizePicker value={paper} onChange={(nextPaper) => { focusDownloadRef.current = false; setPaper(nextPaper); }} viewOf="quotation" />}
           eyebrow={`${label} preview`}
           titleId="quotation-preview-title"
           title={title}
