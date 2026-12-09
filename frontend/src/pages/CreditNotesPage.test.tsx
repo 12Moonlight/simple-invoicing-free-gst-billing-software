@@ -85,6 +85,43 @@ describe('CreditNotesPage', () => {
   });
 });
 
+describe('credit-note create guidance (issue 1582)', () => {
+  const source = readFileSync(new URL('./CreditNotesPage.tsx', import.meta.url), 'utf8');
+  const blockerSource = readFileSync(new URL('../utils/creditNoteCreateBlocker.ts', import.meta.url), 'utf8');
+
+  it('keeps the incomplete create button reachable and connects it to the status hint', () => {
+    expect(source).toContain('disabled={submitting}');
+    expect(source).toContain("aria-disabled={!submitting && createBlocker ? 'true' : undefined}");
+    expect(source).toContain("aria-describedby={!submitting && createBlocker ? 'credit-note-create-hint' : undefined}");
+    expect(source).toContain('id="credit-note-create-hint"');
+    expect(source).toContain('role="status"');
+    expect(source).toContain('className="button button--ghost"');
+  });
+
+  it('scrolls to and focuses the first missing field before returning from submit', () => {
+    expect(source).toMatch(/if \(createBlocker\) \{\s*const target = document\.getElementById\(createBlocker\.targetId\);\s*target\?\.scrollIntoView\(\{ block: 'center' \}\);\s*target\?\.focus\(\);\s*return;/);
+  });
+
+  it('routes customers without invoices back to the customer field', () => {
+    expect(source).toContain('hasAvailableInvoices: filteredInvoices.length > 0');
+    expect(blockerSource).toContain('targetId: \'credit-note-ledger\'');
+    expect(blockerSource).toContain('This ${noun} has no bills to credit. Pick another ${noun}.');
+  });
+
+  it('does not ask for a quantity when the selected invoice has no line inputs', () => {
+    expect(source).toContain('hasLineItems: selectedLineItems.length > 0');
+    expect(source).toContain('hasAmount: selectedLineItems.length > 0 && payloadItems.length > 0');
+  });
+
+  it('keeps the blocker as the only customer, invoice and amount guidance', () => {
+    expect(source).not.toContain('Pick a supplier before creating a credit note.');
+    expect(source).not.toContain('Pick a customer before creating a credit note.');
+    expect(source).not.toContain('Select at least one invoice.');
+    expect(source).not.toContain('Enter at least one discount amount.');
+    expect(source).not.toContain('Enter at least one quantity to give back.');
+  });
+});
+
 describe('CreditNotesList', () => {
   it('says there are no notes yet, with a primary button', () => {
     const html = renderList();
